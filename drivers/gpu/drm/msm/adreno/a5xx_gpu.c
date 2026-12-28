@@ -139,8 +139,9 @@ static void a5xx_submit(struct msm_gpu *gpu, struct msm_gem_submit *submit)
 		return;
 	}
 
-	OUT_PKT7(ring, CP_PREEMPT_ENABLE_GLOBAL, 1);
-	OUT_RING(ring, 0x02);
+	if (gpu->nr_rings > 1) {
+		OUT_PKT7(ring, CP_PREEMPT_ENABLE_GLOBAL, 1);
+		OUT_RING(ring, 0x02);
 
 	/* Turn off protected mode to write to special registers */
 	OUT_PKT7(ring, CP_SET_PROTECTED_MODE, 1);
@@ -166,6 +167,7 @@ static void a5xx_submit(struct msm_gpu *gpu, struct msm_gem_submit *submit)
 	/* Allow CP_CONTEXT_SWITCH_YIELD packets in the IB2 */
 	OUT_PKT7(ring, CP_YIELD_ENABLE, 1);
 	OUT_RING(ring, 0x02);
+	}
 
 	/* Submit the commands */
 	for (i = 0; i < submit->nr_cmds; i++) {
@@ -208,9 +210,11 @@ static void a5xx_submit(struct msm_gpu *gpu, struct msm_gem_submit *submit)
 	OUT_RING(ring, 0);
 	OUT_RING(ring, 0);
 
+	if (gpu->nr_rings > 1) {
 	/* Turn off IB level preemptions */
 	OUT_PKT7(ring, CP_YIELD_ENABLE, 1);
 	OUT_RING(ring, 0x01);
+	}
 
 	/* Write the fence to the scratch register */
 	OUT_PKT4(ring, REG_A5XX_CP_SCRATCH_REG(2), 1);
@@ -228,6 +232,7 @@ static void a5xx_submit(struct msm_gpu *gpu, struct msm_gem_submit *submit)
 	OUT_RING(ring, upper_32_bits(rbmemptr(ring, fence)));
 	OUT_RING(ring, submit->seqno);
 
+	if (gpu->nr_rings > 1) {
 	/* Yield the floor on command completion */
 	OUT_PKT7(ring, CP_CONTEXT_SWITCH_YIELD, 4);
 	/*
@@ -241,6 +246,7 @@ static void a5xx_submit(struct msm_gpu *gpu, struct msm_gem_submit *submit)
 	OUT_RING(ring, 0x01);
 	/* Set bit 0 to trigger an interrupt on preempt complete */
 	OUT_RING(ring, 0x01);
+	}
 
 	/* A WHERE_AM_I packet is not needed after a YIELD */
 	a5xx_flush(gpu, ring, false);
@@ -644,6 +650,7 @@ static int a5xx_ucode_load(struct msm_gpu *gpu)
 static int a5xx_zap_shader_resume(struct msm_gpu *gpu)
 {
 	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
+	u32 trust;
 	int ret;
 
 	/*
@@ -652,6 +659,18 @@ static int a5xx_zap_shader_resume(struct msm_gpu *gpu)
 	 */
 	if (adreno_is_a506(adreno_gpu))
 		return 0;
+
+	trust = gpu_read(gpu, REG_A5XX_RBBM_SECVID_TRUST_CNTL);
+	if (!trust) {
+		pr_info("%s: skipping zap-shader SCM resume (trust=0)\n",
+			gpu->name);
+		return 1;
+	}
+
+	pr_info("%s: reloading zap-shader PAS %u after reset (trust=0x%x)\n",
+		gpu->name, GPU_PAS_ID, trust);
+	qcom_pas_shutdown(GPU_PAS_ID);
+	return adreno_zap_shader_load(gpu, GPU_PAS_ID);
 
 	ret = qcom_pas_set_remote_state(SCM_GPU_ZAP_SHADER_RESUME, GPU_PAS_ID);
 	if (ret)
@@ -1744,10 +1763,9 @@ static struct msm_gpu *a5xx_gpu_init(struct drm_device *dev)
 
 	check_speed_bin(&pdev->dev);
 
-	nr_rings = 4;
+	/* Force nr_rings = 1 on Adreno A530 to avoid preemption hangs */
+	nr_rings = 1;
 
-	if (config->info->revn == 510)
-		nr_rings = 1;
 
 	ret = adreno_gpu_init(dev, pdev, adreno_gpu, config->info->funcs, nr_rings);
 	if (ret) {

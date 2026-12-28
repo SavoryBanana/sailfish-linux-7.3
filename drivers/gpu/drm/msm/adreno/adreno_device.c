@@ -120,7 +120,9 @@ struct msm_gpu *adreno_load_gpu(struct drm_device *dev)
 		goto err_put_rpm;
 	}
 
-	pm_runtime_put_autosuspend(&pdev->dev);
+	/* Keep runtime PM active on Sailfish (always-on GPU GDSC) to avoid TZ CNOC_ERROR */
+	pr_info("adreno_load_gpu: %s hw_init succeeded, keeping runtime PM active\n",
+		gpu->name);
 
 #ifdef CONFIG_DEBUG_FS
 	if (gpu->funcs->debugfs_init) {
@@ -381,6 +383,16 @@ static int adreno_system_suspend(struct device *dev)
 		goto out;
 	}
 
+	/*
+	 * On Adreno 530 (MSM8996), GPU GDSC/vdd_gfx are always-on and
+	 * a5xx_pm_suspend() issues RBBM_SW_RESET_CMD which resets the GPU
+	 * back to secure mode while PAS 13 zap-shader cannot be resumed
+	 * via SCM without triggering CNOC_ERROR. Keep the GPU initialized
+	 * across s2idle after draining active submits.
+	 */
+	if (adreno_is_a530(to_adreno_gpu(gpu)))
+		return 0;
+
 	ret = pm_runtime_force_suspend(dev);
 out:
 	if (ret)
@@ -397,6 +409,8 @@ static int adreno_system_resume(struct device *dev)
 		return 0;
 
 	resume_scheduler(gpu);
+	if (adreno_is_a530(to_adreno_gpu(gpu)))
+		return 0;
 	return pm_runtime_force_resume(dev);
 }
 
