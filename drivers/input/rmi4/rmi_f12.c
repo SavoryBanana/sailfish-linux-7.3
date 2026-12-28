@@ -269,13 +269,18 @@ static irqreturn_t rmi_f12_attention(int irq, void *ctx)
 		drvdata->attn_data.data += valid_bytes;
 		drvdata->attn_data.size -= valid_bytes;
 	} else {
+		int read_len = sensor->pkt_size;
+		if (f12->data1 &&
+		    f12->data1_offset + f12->data1->reg_size < read_len)
+			read_len = f12->data1_offset + f12->data1->reg_size;
 		retval = rmi_read_block(rmi_dev, f12->data_addr,
-					sensor->data_pkt, sensor->pkt_size);
+					sensor->data_pkt, read_len);
 		if (retval < 0) {
 			dev_err(&fn->dev, "Failed to read object data. Code: %d.\n",
 				retval);
 			return IRQ_RETVAL(retval);
 		}
+		valid_bytes = read_len - f12->data1_offset;
 	}
 
 	if (f12->data1)
