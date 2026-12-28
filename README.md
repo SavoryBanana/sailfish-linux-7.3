@@ -1,183 +1,56 @@
-# How do I submit patches to Android Common Kernels
+# Linux 7.3.0 for Google Pixel 1 (`sailfish`)
 
-1. BEST: Make all of your changes to upstream Linux. If appropriate, backport to the stable releases.
-   These patches will be merged automatically in the corresponding common kernels. If the patch is already
-   in upstream Linux, post a backport of the patch that conforms to the patch requirements below.
-   - Do not send patches upstream that contain only symbol exports. To be considered for upstream Linux,
-additions of `EXPORT_SYMBOL_GPL()` require an in-tree modular driver that uses the symbol -- so include
-the new driver or changes to an existing driver in the same patchset as the export.
-   - When sending patches upstream, the commit message must contain a clear case for why the patch
-is needed and beneficial to the community. Enabling out-of-tree drivers or functionality is not
-a persuasive case.
+Mainline `android-mainline` (**Linux 7.3.0**) kernel bring-up for the original Google Pixel (`sailfish`, Snapdragon 821 / MSM8996 Pro, Adreno 530), running Android 17 QPR3 (`DP11.261016.003`, `api: 37/37.2`) and targeting Android 18 GSIs.
 
-2. LESS GOOD: Develop your patches out-of-tree (from an upstream Linux point-of-view). Unless these are
-   fixing an Android-specific bug, these are very unlikely to be accepted unless they have been
-   coordinated with kernel-team@android.com. If you want to proceed, post a patch that conforms to the
-   patch requirements below.
+This tree ports every hardware driver, fix, and tuning patch from [sailfish-linux-6.18](https://github.com/SavoryBanana/sailfish-linux-6.18) onto `android-mainline` (`7.3.0`).
 
-# Common Kernel patch requirements
+## Working Hardware
 
-- All patches must conform to the Linux kernel coding standards and pass `scripts/checkpatch.pl`
-- Patches shall not break gki_defconfig or allmodconfig builds for arm, arm64, x86, x86_64 architectures
-(see  https://source.android.com/setup/build/building-kernels)
-- If the patch is not merged from an upstream branch, the subject must be tagged with the type of patch:
-`UPSTREAM:`, `BACKPORT:`, `FROMGIT:`, `FROMLIST:`, or `ANDROID:`.
-- All patches must have a `Change-Id:` tag (see https://gerrit-review.googlesource.com/Documentation/user-changeid.html)
-- If an Android bug has been assigned, there must be a `Bug:` tag.
-- All patches must have a `Signed-off-by:` tag by the author and the submitter
+- **Display:** Samsung EA8064TG 1080p AMOLED (`mdp5` + hardware DRM VBLANK VSYNC, 300 MHz `max_clk` clamp)
+- **GPU:** Adreno 530 (`a5xx` Freedreno/Turnip, 510 MHz OPP, runtime PM kept active for TZ stability, tuned devfreq)
+- **Video (`qcom-venus`):** Hardware decode (`/dev/video6`) and H.264 encode (`/dev/video7`) with zero-copy Codec2 AIDL V3 HAL
+- **Cameras (`camss`):** Rear Sony IMX378 + LC898212XD VCM autofocus and front IMX179 (`/dev/video0`–`video5`)
+- **Audio:** WCD9335 + TFA9891 speaker amp (`apq8096` sound card), mic, BT A2DP, and Q6Voice cellular call audio
+- **Touch:** Synaptics S3708AR (`rmi4_f12` `data1`-only read for smooth 60 Hz fling/scrolling)
+- **Connectivity:** Wi-Fi, Bluetooth, IPA v2.5 (`ipa_v2`) cellular modem data, GNSS, NFC (PN551)
+- **Biometrics & Security:** FPC1020 fingerprint, TrustZone `/dev/qseecom` compat shim, hardware Gatekeeper
+- **Power & Peripherals:** PMI8994 SPMI charging (`qcom_smbb`), haptics (`qcom-spmi-haptics`), camera flash/torch (`leds-qcom-pmi8994-flash`), thermals, USB gadget ADB
 
-Additional requirements are listed below based on patch type
+## Key `7.3.0`-Specific Fixes
 
-## Requirements for backports from mainline Linux: `UPSTREAM:`, `BACKPORT:`
+- **Android 17 QPR3 BPF compatibility:**
+  - `kernel/bpf/btf.c`: fallback program context type lookup for builds without `CONFIG_DEBUG_INFO_BTF`.
+  - `kernel/sys.c`: reports `6.12.75-sailfish-7.3-bpfcompat` only when `comm == "netbpfload"` to bridge the `api=3722` version-matrix gap in `netd@funcs.o` (`uname -r` and `/proc/version` still report `7.3.0`). Can be dropped once on Android 18 (`api >= 3800`).
+  - `CONFIG_BPF_EVENTS=y` and `CONFIG_IKCONFIG_PROC=y` enabled (required by `libmeminfo.so` `gpuMem.bpf` and `android_os_Debug_isVmapStack`).
+- **qcom-venus 36-bit DMA fallback:** falls back to `DMA_BIT_MASK(36)` in `venus/core.c` when `dma_set_mask_and_coherent()` rejects the default mask with `-EIO` under `iommu.passthrough=1`.
+- **SMMU domain overrides:** wires `msm8996_smmu_impl` onto `msm8996-smmu-v2` so display gets identity mapping while `venus` and `camss` keep `IOMMU_DOMAIN_DMA`.
+- **ARMv8.0 Kryo tuning:** built with `KCFLAGS="-mtune=kryo"`, `ARM64_VA_BITS_39=y`, `LTO_CLANG_THIN=y`, `CPU_IDLE_GOV_TEO=y`, `LRU_GEN_ENABLED=y`, and `ARM64_MTE`/`ARM64_LSUI` disabled to fit comfortably under the 32 MiB `boot` partition limit (`33,521,664` bytes with `initramfs`).
 
-- If the patch is a cherry-pick from Linux mainline with no changes at all
-    - tag the patch subject with `UPSTREAM:`.
-    - add upstream commit information with a `(cherry picked from commit ...)` line
-    - if applicable, prefer to cherry-pick the commit from the corresponding LTS branch.
-    - append new signature tags (e.g. `Bug:`, `Change-Id:`, etc.) at the end to keep the
-      chronological order.
-    - Example:
-        - if the upstream commit message is
-```
-        important patch from upstream
+## Build
 
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        UPSTREAM: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```bash
+make ARCH=arm64 LLVM=1 sailfish_defconfig
+make ARCH=arm64 LLVM=1 KCFLAGS="-mtune=kryo" -j$(nproc) Image
 ```
 
-- If the patch requires any changes from the upstream version, tag the patch with `BACKPORT:`
-instead of `UPSTREAM:`.
-    - use the same tags as `UPSTREAM:`
-    - add comments about the changes under the `(cherry picked from commit ...)` line
-    - Example:
-```
-        BACKPORT: important patch from upstream
+Append the compiled DTB (`arch/arm64/boot/dts/qcom/msm8996pro-google-sailfish.dtb`) and pack with `tools/sailfish/mkbootimg.py`:
 
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        [joe: Resolved minor conflict in drivers/foo/bar.c ]
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```bash
+python3 tools/sailfish/mkbootimg.py \
+  --kernel out/Image-dtb-7.3 \
+  --ramdisk out/initramfs.cpio.gz \
+  --base 0x80000000 \
+  --kernel_offset 0x00080000 \
+  --ramdisk_offset 0x02800000 \
+  --tags_offset 0x02600000 \
+  --pagesize 4096 \
+  --cmdline "console=ramoops0 androidboot.hardware=sailfish androidboot.debuggable=1 androidboot.selinux=permissive androidboot.veritymode=disabled root=/dev/ram0 rw rdinit=/init init=/init clk_ignore_unused pd_ignore_unused firmware_class.path=/tools/firmware iommu.passthrough=1 audit=0 kpti=off drm_kms_helper.poll=0" \
+  -o out/boot-7.3.img
 ```
 
-## Requirements for other backports: `FROMGIT:`, `FROMLIST:`,
+Test-boot safely before flashing:
 
-- If the patch has been merged into an upstream maintainer tree, but has not yet
-been merged into Linux mainline
-    - tag the patch subject with `FROMGIT:`
-    - add info on where the patch came from as `(cherry picked from commit <sha1> <repo> <branch>)`.
-This must be a branch on a tree which is normally merged into Linus's tree and is not rebased. For
-example, don't use `linux-next` which is rebased and never directly merged into Linus's tree, but
-you *can* use SHAs from `net` *or* `net-next`, which are merged into Linus's tree at various points
-in the release.
-    - if changes were required, use `BACKPORT: FROMGIT:`
-    - Example:
-        - if the commit message in the maintainer tree is
-```
-        important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        FROMGIT: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        (cherry picked from commit 878a2fd9de10b03d11d2f622250285c7e63deace
-         https://git.kernel.org/pub/scm/linux/kernel/git/foo/bar.git test-branch)
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-
-- If the patch has been submitted to LKML, but not accepted into any maintainer tree
-    - tag the patch subject with `FROMLIST:`
-    - add a `Link:` tag with a link to the submittal on lore.kernel.org
-    - add a `Bug:` tag with the Android bug (required for patches not accepted into
-a maintainer tree)
-    - if changes were required, use `BACKPORT: FROMLIST:`
-    - Example:
-```
-        FROMLIST: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Link: https://lore.kernel.org/lkml/20190619171517.GA17557@someone.com/
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-- If a patch has been submitted to the community, but rejected, do NOT use the
-  `FROMLIST:` tag to try to hide this fact.  Use the `ANDROID:` tag as
-  described below as this must be considered as an Android-specific submission,
-  not an upstream submission as the community will not accept these changes
-  as-is.
-
-## Requirements for Android-specific patches: `ANDROID:`
-
-- If the patch is fixing a bug to Android-specific code
-    - tag the patch subject with `ANDROID:`
-    - add a `Fixes:` tag that cites the patch with the bug
-    - Example:
-```
-        ANDROID: fix android-specific bug in foobar.c
-
-        This is the detailed description of the important fix
-
-        Fixes: 1234abcd2468 ("foobar: add cool feature")
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-- If the patch is a new feature
-    - tag the patch subject with `ANDROID:`
-    - add a `Bug:` tag with the Android bug (required for android-specific features)
-
-## Requirements for revert patches:
-
-- Add a reason for the revert
-- Do not delete or modify the revert information that is generated when using
-`git revert`
-- If modifications have been made after creating the revert, include a list of
-these in the commit message
-- Example:
-```
-        Revert "ANDROID: fix android-specific bug in foobar.c"
-
-        This reverts commit a57a7913f53e34c8a8d905444b126b3316146e69.
-
-        Reason for revert: Breaks a lot of internal tests
-
-        Additional modifications: Resolved merge conflicts
-
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```bash
+adb -d reboot bootloader
+fastboot boot out/boot-7.3.img
 ```

@@ -1,0 +1,20 @@
+<manifest version="9.0" type="framework">
+    <hal format="aidl">
+        <name>android.hardware.graphics.allocator</name>
+        <version>2</version>
+        <fqname>IAllocator/default</fqname>
+    </hal>
+    <hal format="native">
+        <name>mapper</name>
+        <version>5.0</version>
+        <interface>
+            <name>IMapper</name>
+            <instance>sailfish</instance>
+        </interface>
+    </hal>
+    <hal format="aidl">
+        <name>android.hardware.graphics.composer3</name>
+        <version>1</version>
+        <fqname>IComposer/default</fqname>
+    </hal>
+</manifest>
