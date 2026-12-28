@@ -160,11 +160,22 @@ static void venus_sys_error_handler(struct work_struct *work)
 	pm_runtime_put_sync(core->dev);
 
 	if (failed) {
+		static int retry_cnt;
+
 		disable_irq_nosync(core->irq);
 		dev_warn_ratelimited(core->dev,
-				     "System error has occurred, recovery failed to %s\n",
-				     err_msg);
-		schedule_delayed_work(&core->work, msecs_to_jiffies(10));
+				     "System error has occurred, recovery failed to %s (attempt %d)\n",
+				     err_msg, retry_cnt + 1);
+		if (++retry_cnt < 3) {
+			schedule_delayed_work(&core->work, msecs_to_jiffies(200));
+		} else {
+			dev_err(core->dev, "Venus recovery aborted after 3 attempts to protect MMSS/display\n");
+			retry_cnt = 0;
+			mutex_lock(&core->lock);
+			venus_shutdown(core);
+			wake_up_all(&core->sys_err_done);
+			mutex_unlock(&core->lock);
+		}
 		return;
 	}
 
@@ -422,6 +433,8 @@ static int venus_probe(struct platform_device *pdev)
 	}
 
 	ret = dma_set_mask_and_coherent(dev, core->res->dma_mask);
+	if (ret == -EIO)
+		ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(36));
 	if (ret)
 		goto err_core_put;
 
@@ -497,6 +510,9 @@ static int venus_probe(struct platform_device *pdev)
 	ret = venus_enumerate_codecs(core, VIDC_SESSION_TYPE_ENC);
 	if (ret)
 		goto err_of_depopulate;
+
+	if (!dev->pm_domain)
+		pm_runtime_forbid(dev);
 
 	ret = pm_runtime_put_sync(dev);
 	if (ret) {
@@ -582,6 +598,9 @@ static __maybe_unused int venus_runtime_suspend(struct device *dev)
 	struct venus_core *core = dev_get_drvdata(dev);
 	const struct venus_pm_ops *pm_ops = core->pm_ops;
 	int ret;
+
+	if (!dev->pm_domain)
+		return 0;
 
 	ret = hfi_core_suspend(core);
 	if (ret)

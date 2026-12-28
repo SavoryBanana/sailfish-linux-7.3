@@ -522,8 +522,12 @@ session_process_buf(struct venus_inst *inst, struct vb2_v4l2_buffer *vbuf)
 		if (inst->session_type == VIDC_SESSION_TYPE_DEC)
 			put_ts_metadata(inst, vbuf);
 
+		inst->last_in_addr = fdata.device_addr;
+		inst->last_in_size = fdata.alloc_len;
 		venus_pm_load_scale(inst);
 	} else if (type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
+		inst->last_out_addr = fdata.device_addr;
+		inst->last_out_size = fdata.alloc_len;
 		if (inst->session_type == VIDC_SESSION_TYPE_ENC)
 			fdata.buffer_type = HFI_BUFFER_OUTPUT;
 		else
@@ -1366,11 +1370,18 @@ static void delayed_process_buf_func(struct work_struct *work)
 		if (buf->flags & HFI_BUFFERFLAG_READONLY)
 			continue;
 
-		ret = session_process_buf(inst, &buf->vb);
-		if (ret)
-			return_buf_error(inst, &buf->vb);
-
 		list_del_init(&buf->ref_list);
+
+		ret = session_process_buf(inst, &buf->vb);
+		if (ret) {
+			/*
+			 * Delayed (reference-held) CAPTURE buffers were already
+			 * removed from the m2m ready queue in device_run, so do
+			 * NOT call v4l2_m2m_dst_buf_remove_by_buf() again here
+			 * (double list_del -> LIST_POISON oops / kernel panic).
+			 */
+			v4l2_m2m_buf_done(&buf->vb, VB2_BUF_STATE_ERROR);
+		}
 	}
 unlock:
 	mutex_unlock(&inst->lock);
@@ -1403,7 +1414,8 @@ static int is_buf_refed(struct venus_inst *inst, struct vb2_v4l2_buffer *vbuf)
 	struct venus_buffer *buf = to_venus_buffer(vbuf);
 
 	if (buf->flags & HFI_BUFFERFLAG_READONLY) {
-		list_add_tail(&buf->ref_list, &inst->delayed_process);
+		if (list_empty(&buf->ref_list))
+			list_add_tail(&buf->ref_list, &inst->delayed_process);
 		schedule_work(&inst->delayed_process_work);
 		return 1;
 	}
@@ -1449,6 +1461,7 @@ int venus_helper_vb2_buf_init(struct vb2_buffer *vb)
 
 	buf->size = vb2_plane_size(vb, 0);
 	buf->dma_addr = vb2_dma_contig_plane_dma_addr(vb, 0);
+	INIT_LIST_HEAD(&buf->ref_list);
 
 	if (vb->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
 		list_add_tail(&buf->reg_list, &inst->registeredbufs);
@@ -1479,6 +1492,13 @@ int venus_helper_vb2_buf_prepare(struct vb2_buffer *vb)
 	if (vb->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE &&
 	    vb2_plane_size(vb, 0) < inst->input_buf_size)
 		return -EINVAL;
+
+	if (vb->memory == V4L2_MEMORY_DMABUF) {
+		struct venus_buffer *buf = to_venus_buffer(vbuf);
+
+		buf->size = vb2_plane_size(vb, 0);
+		buf->dma_addr = vb2_dma_contig_plane_dma_addr(vb, 0);
+	}
 
 	return 0;
 }
