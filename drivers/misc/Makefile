@@ -72,3 +72,6 @@ obj-$(CONFIG_UID_SYS_STATS)	+= uid_sys_stats.o
 obj-y				+= amd-sbi/
 obj-$(CONFIG_MISC_RP1)		+= rp1/
 obj-$(CONFIG_INTEL_SSEI)	+= issei/
+obj-$(CONFIG_SAILFISH_PN551_NFC) += sailfish_pn551.o
+obj-$(CONFIG_QSEECOM_COMPAT)	+= qseecom_compat.o
+obj-$(CONFIG_SAILFISH_FPC1020_TEE) += fpc1020_tee.o
