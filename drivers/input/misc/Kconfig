@@ -590,6 +590,14 @@ config INPUT_TWL6040_VIBRA
 	  To compile this driver as a module, choose M here. The module will
 	  be called twl6040_vibra.
 
+config INPUT_QCOM_SPMI_HAPTICS
+	tristate "Qualcomm PMI8994 SPMI Haptics support"
+	depends on SPMI || COMPILE_TEST
+	select INPUT_FF_MEMLESS
+	help
+	  Say Y to enable support for the Qualcomm PMI8994 SPMI haptics
+	  LRA/ERM actuator driver.
+
 config INPUT_UINPUT
 	tristate "User level driver support"
 	help
