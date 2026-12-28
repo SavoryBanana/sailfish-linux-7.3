@@ -240,6 +240,19 @@ static int mdp5_plane_atomic_check_with_state(struct drm_crtc_state *crtc_state,
 		if (plane->type == DRM_PLANE_TYPE_CURSOR)
 			caps |= MDP_PIPE_CAP_CURSOR;
 
+		{
+			struct mdp5_global_state *exist =
+				mdp5_get_existing_global_state(mdp5_kms);
+
+			if (mdp5_state->hwpipe && exist &&
+			    exist->hwpipe.hwpipe_to_plane[mdp5_state->hwpipe->idx] != plane)
+				mdp5_state->hwpipe = NULL;
+
+			if (mdp5_state->r_hwpipe && exist &&
+			    exist->hwpipe.hwpipe_to_plane[mdp5_state->r_hwpipe->idx] != plane)
+				mdp5_state->r_hwpipe = NULL;
+		}
+
 		/* (re)allocate hw pipe if we don't have one or caps-mismatch: */
 		if (!mdp5_state->hwpipe || (caps & ~mdp5_state->hwpipe->caps))
 			new_hwpipe = true;
