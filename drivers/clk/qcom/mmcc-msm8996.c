@@ -5,6 +5,7 @@
 
 #include <linux/kernel.h>
 #include <linux/bitops.h>
+#include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/platform_device.h>
 #include <linux/module.h>
@@ -3502,7 +3503,7 @@ static struct clk_regmap *mmcc_msm8996_clocks[] = {
 	[FD_AHB_CLK] = &fd_ahb_clk.clkr,
 };
 
-static struct gdsc *mmcc_msm8996_gdscs[] = {
+static struct gdsc *mmcc_msm8996_gdscs[] __maybe_unused = {
 	[MMAGIC_BIMC_GDSC] = &mmagic_bimc_gdsc,
 	[MMAGIC_VIDEO_GDSC] = &mmagic_video_gdsc,
 	[MMAGIC_MDSS_GDSC] = &mmagic_mdss_gdsc,
@@ -3598,8 +3599,8 @@ static const struct qcom_cc_desc mmcc_msm8996_desc = {
 	.num_clks = ARRAY_SIZE(mmcc_msm8996_clocks),
 	.resets = mmcc_msm8996_resets,
 	.num_resets = ARRAY_SIZE(mmcc_msm8996_resets),
-	.gdscs = mmcc_msm8996_gdscs,
-	.num_gdscs = ARRAY_SIZE(mmcc_msm8996_gdscs),
+	.gdscs = NULL,
+	.num_gdscs = 0,
 	.clk_hws = mmcc_msm8996_hws,
 	.num_clk_hws = ARRAY_SIZE(mmcc_msm8996_hws),
 };
@@ -3623,7 +3624,75 @@ static int mmcc_msm8996_probe(struct platform_device *pdev)
 	/* Disable the NoC FSM for mmss_mmagic_cfg_ahb_clk */
 	regmap_update_bits(regmap, 0x5054, BIT(15), 0);
 
-	return qcom_cc_really_probe(&pdev->dev, &mmcc_msm8996_desc, regmap);
+	int ret;
+
+	ret = qcom_cc_really_probe(&pdev->dev, &mmcc_msm8996_desc, regmap);
+	if (ret == 0) {
+		u32 val = 0;
+		/* Un-collapse GPU_GDSC (0x4034) and GPU_GX_GDSC (0x4024) */
+		regmap_update_bits(regmap, 0x4034, BIT(0), 0);
+		udelay(100);
+		regmap_read(regmap, 0x4038, &val);
+		pr_info("MMCC: GPU_GDSC uncollapsed, status(0x4038)=0x%08x\n", val);
+
+		regmap_update_bits(regmap, 0x4300, BIT(0), 0);
+		regmap_update_bits(regmap, 0x4024, BIT(0), 0);
+		regmap_update_bits(regmap, 0x4028, BIT(14) | BIT(13), BIT(14) | BIT(13));
+		regmap_update_bits(regmap, 0x4044, BIT(0), BIT(0));
+		regmap_update_bits(regmap, 0x5018, BIT(0), BIT(0));
+		regmap_update_bits(regmap, 0x5014, BIT(0), BIT(0));
+		udelay(100);
+		regmap_read(regmap, 0x4024, &val);
+		pr_info("MMCC: GPU_GX_GDSC uncollapsed, status(0x4024)=0x%08x\n", val);
+
+		/*
+		 * Un-collapse MMAGIC_VIDEO, VENUS, VENUS_CORE0, and VENUS_CORE1 GDSCs,
+		 * force SRAM retention/power-on (RETAIN_MEM | RETAIN_PERIPH = BIT(14)|BIT(13))
+		 * on their CXC clock branches, and enable MMAGIC_VIDEO AXI + NOC CFG AHB clocks.
+		 */
+		regmap_update_bits(regmap, 0x119c, BIT(0), 0);
+		udelay(100);
+		regmap_update_bits(regmap, 0x1194, BIT(0), BIT(0));
+		regmap_update_bits(regmap, 0x1198, BIT(0), BIT(0));
+		regmap_update_bits(regmap, 0x1024, BIT(0), 0);
+		udelay(100);
+		regmap_update_bits(regmap, 0x1028, BIT(14) | BIT(13), BIT(14) | BIT(13));
+		regmap_update_bits(regmap, 0x1034, BIT(14) | BIT(13), BIT(14) | BIT(13));
+		regmap_update_bits(regmap, 0x1038, BIT(14) | BIT(13), BIT(14) | BIT(13));
+		regmap_update_bits(regmap, 0x1040, BIT(0), 0);
+		regmap_update_bits(regmap, 0x1044, BIT(0), 0);
+		udelay(100);
+		regmap_update_bits(regmap, 0x1048, BIT(14) | BIT(13), BIT(14) | BIT(13));
+		regmap_update_bits(regmap, 0x104c, BIT(14) | BIT(13), BIT(14) | BIT(13));
+		udelay(10);
+		regmap_read(regmap, 0x1024, &val);
+		pr_info("MMCC: VENUS_GDSC uncollapsed, status(0x1024)=0x%08x\n", val);
+		regmap_read(regmap, 0x1040, &val);
+		pr_info("MMCC: VENUS_CORE0_GDSC status(0x1040)=0x%08x\n", val);
+
+		/*
+		 * Un-collapse MMAGIC_CAMSS, CAMSS, VFE0, and VFE1 GDSCs and
+		 * enable MMAGIC_CAMSS AXI + NOC CFG AHB clocks so VFE SMMU,
+		 * CCI, and CAMSS registers are accessible (since .gdscs = NULL).
+		 */
+		regmap_update_bits(regmap, 0x3c4c, BIT(0), 0);
+		udelay(100);
+		regmap_update_bits(regmap, 0x3c44, BIT(0), BIT(0));
+		regmap_update_bits(regmap, 0x3c48, BIT(0), BIT(0));
+		regmap_update_bits(regmap, 0x34a0, BIT(0), 0);
+		udelay(100);
+		regmap_update_bits(regmap, 0x36bc, BIT(14) | BIT(13), BIT(14) | BIT(13));
+		regmap_update_bits(regmap, 0x36c4, BIT(14) | BIT(13), BIT(14) | BIT(13));
+		regmap_update_bits(regmap, 0x3664, BIT(0), 0);
+		regmap_update_bits(regmap, 0x3674, BIT(0), 0);
+		udelay(100);
+		regmap_update_bits(regmap, 0x36a8, BIT(14) | BIT(13), BIT(14) | BIT(13));
+		regmap_update_bits(regmap, 0x36ac, BIT(14) | BIT(13), BIT(14) | BIT(13));
+		udelay(10);
+		regmap_read(regmap, 0x34a0, &val);
+		pr_info("MMCC: CAMSS_GDSC uncollapsed, status(0x34a0)=0x%08x\n", val);
+	}
+	return ret;
 }
 
 static struct platform_driver mmcc_msm8996_driver = {
