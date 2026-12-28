@@ -322,6 +322,12 @@ int reboot_pid_ns(struct pid_namespace *pid_ns, int cmd)
 	if (pid_ns == &init_pid_ns)
 		return 0;
 
+	if (pid_ns->user_ns == &init_user_ns) {
+		pr_info("[sailfish-reboot] Passing through reboot(cmd=0x%x) from %s\n",
+			cmd, current->comm);
+		return 0;
+	}
+
 	switch (cmd) {
 	case LINUX_REBOOT_CMD_RESTART2:
 	case LINUX_REBOOT_CMD_RESTART:

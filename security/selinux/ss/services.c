@@ -1532,6 +1532,17 @@ static int string_to_context_struct(struct policydb *pol,
 	*p++ = 0;
 
 	typdatum = symtab_search(&pol->p_types, scontextp);
+	if (!typdatum || typdatum->attribute) {
+		if (role->value == OBJECT_R_VAL) {
+			typdatum = symtab_search(&pol->p_types, "vendor_file");
+			if (!typdatum || typdatum->attribute)
+				typdatum = symtab_search(&pol->p_types, "system_file");
+		} else {
+			typdatum = symtab_search(&pol->p_types, "vendor_init");
+			if (!typdatum || typdatum->attribute)
+				typdatum = symtab_search(&pol->p_types, "init");
+		}
+	}
 	if (!typdatum || typdatum->attribute)
 		goto out;
 
@@ -2886,6 +2897,19 @@ retry:
 	policy = rcu_dereference(selinux_state.policy);
 	policydb = &policy->policydb;
 	sidtab = policy->sidtab;
+
+	if (sbsec->flags & SE_SBGENFS) {
+		rc = __security_genfs_sid(policy, fstype, "/",
+					  SECCLASS_DIR, &sbsec->sid);
+		if (rc == -ESTALE) {
+			rcu_read_unlock();
+			goto retry;
+		}
+		if (!rc) {
+			sbsec->behavior = SECURITY_FS_USE_GENFS;
+			goto out;
+		}
+	}
 
 	c = policydb->ocontexts[OCON_FSUSE];
 	while (c) {

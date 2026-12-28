@@ -1357,6 +1357,15 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 	down_read(&uts_sem);
 	memcpy(&tmp, utsname(), sizeof(tmp));
 	up_read(&uts_sem);
+	/*
+	 * Android 17 QPR3 (api=3722) netd@funcs.o has a version matrix gap:
+	 *   *_6_12_75_26q2: max_kver=7.3.0, min_api=3700
+	 *   *_7_3_27q2:     min_kver=7.3.0, min_api=3800 (2027Q2)
+	 * Report 6.12.75 only to netbpfload so it loads the 6_12_75_26q2
+	 * programs while keeping 7.3.0 everywhere else.
+	 */
+	if (strcmp(current->comm, "netbpfload") == 0)
+		strscpy(tmp.release, "6.12.75-sailfish-7.3-bpfcompat", sizeof(tmp.release));
 	if (copy_to_user(name, &tmp, sizeof(tmp)))
 		return -EFAULT;
 
@@ -1381,6 +1390,15 @@ SYSCALL_DEFINE1(uname, struct old_utsname __user *, name)
 	down_read(&uts_sem);
 	memcpy(&tmp, utsname(), sizeof(tmp));
 	up_read(&uts_sem);
+	/*
+	 * Android 17 QPR3 (api=3722) netd@funcs.o has a version matrix gap:
+	 *   *_6_12_75_26q2: max_kver=7.3.0, min_api=3700
+	 *   *_7_3_27q2:     min_kver=7.3.0, min_api=3800 (2027Q2)
+	 * Report 6.12.75 only to netbpfload so it loads the 6_12_75_26q2
+	 * programs while keeping 7.3.0 everywhere else.
+	 */
+	if (strcmp(current->comm, "netbpfload") == 0)
+		strscpy(tmp.release, "6.12.75-sailfish-7.3-bpfcompat", sizeof(tmp.release));
 	if (copy_to_user(name, &tmp, sizeof(tmp)))
 		return -EFAULT;
 

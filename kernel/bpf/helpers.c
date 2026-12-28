@@ -229,7 +229,7 @@ BPF_CALL_0(bpf_get_current_pid_tgid)
 	if (unlikely(!task))
 		return -EINVAL;
 
-	return (u64) task->tgid << 32 | task->pid;
+	return (u64)(u32)(task_tgid_vnr(task) ?: task->tgid) << 32 | (u32)(task_pid_vnr(task) ?: task->pid);
 }
 
 const struct bpf_func_proto bpf_get_current_pid_tgid_proto = {
