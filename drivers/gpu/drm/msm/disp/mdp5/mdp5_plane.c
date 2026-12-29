@@ -311,13 +311,19 @@ static int mdp5_plane_atomic_check_with_state(struct drm_crtc_state *crtc_state,
 				mdp5_state->r_hwpipe = NULL;
 
 
-			ret = mdp5_pipe_release(state->state, old_hwpipe);
-			if (ret)
-				return ret;
+			if (old_hwpipe && old_hwpipe != new_hwpipe &&
+			    old_hwpipe != new_right_hwpipe) {
+				ret = mdp5_pipe_release(state->state, old_hwpipe);
+				if (ret)
+					return ret;
+			}
 
-			ret = mdp5_pipe_release(state->state, old_right_hwpipe);
-			if (ret)
-				return ret;
+			if (old_right_hwpipe && old_right_hwpipe != new_hwpipe &&
+			    old_right_hwpipe != new_right_hwpipe) {
+				ret = mdp5_pipe_release(state->state, old_right_hwpipe);
+				if (ret)
+					return ret;
+			}
 
 		}
 	} else {

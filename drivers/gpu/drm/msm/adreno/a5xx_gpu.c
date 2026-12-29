@@ -579,8 +579,12 @@ static void a5xx_ucode_check_version(struct a5xx_gpu *a5xx_gpu,
 	 * has been patched. The actual version is in dword [3] but we only care
 	 * about the patchlevel which is the lowest nibble of dword [3]
 	 */
-	if (((buf[0] & 0xf) == 0xa) && (buf[2] & 0xf) >= 1)
-		a5xx_gpu->has_whereami = true;
+	/*
+	 * Use single-ring mode (nr_rings = 1) on Sailfish so RPTR is read
+	 * directly from REG_A5XX_CP_RB_RPTR without WHERE_AM_I / preemption.
+	 */
+	(void)buf;
+	a5xx_gpu->has_whereami = false;
 
 	msm_gem_put_vaddr(obj);
 }
